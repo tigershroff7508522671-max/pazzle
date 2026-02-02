@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escape Puzzle HD Pro - Arcade</title>
+<style>
+body{
+    margin:0;
+    font-family: Arial, sans-serif;
+    display:flex;
+    background: linear-gradient(160deg,#eceff1,#cfd8dc,#b0bec5);
+    color:#333;
+    overflow:hidden;
+}
+#sidebar{
+    width:280px;
+    background: #f5f5f5;
+    padding:20px;
+    box-shadow:5px 0 20px rgba(0,0,0,0.15);
+    overflow-y:auto;
+    height:100vh;
+    border-right:2px solid #90a4ae;
+    transition:0.3s;
+}
+#sidebar h2{text-align:center;margin-bottom:15px;color:#37474f;font-size:20px;}
+.prize-item{
+    background:#f5f5f5;
+    margin:6px 0;
+    padding:8px;
+    border-radius:6px;
+    box-shadow:0 0 8px rgba(0,0,0,0.1);
+    font-size:14px;
+    transition:0.3s;
+}
+.prize-item:hover{background:#cfd8dc;transform:scale(1.05);}
+
+#gameArea{
+    flex:1;
+    text-align:center;
+    padding:20px;
+    position:relative;
+    background: linear-gradient(135deg,#f5f5f5,#e0e0e0);
+}
+
+#progressContainer{
+    width:80%; height:20px; background:#ccc; border-radius:10px;
+    margin:0 auto 15px auto; overflow:hidden; box-shadow:0 0 5px rgba(0,0,0,0.2);
+}
+#progressBar{
+    width:0%; height:100%; background:linear-gradient(90deg,#00c853,#00e676);
+    transition:width 0.3s ease;
+}
+
+#scoreBoard{
+    font-size:18px;
+    margin-bottom:10px;
+}
+
+#grid{
+    display:grid;
+    grid-template-columns:repeat(10,70px);
+    gap:12px;
+    justify-content:center;
+    margin-top:20px;
+}
+
+.box{
+    width:70px;
+    height:70px;
+    border-radius:15px;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:24px;
+    font-weight:bold;
+    background:linear-gradient(145deg,#fff,#e0e0e0);
+    box-shadow:4px 4px 12px rgba(0,0,0,0.3),-4px -4px 12px rgba(255,255,255,0.6);
+    transition:0.3s, transform 0.2s;
+    position:relative;
+    overflow:hidden;
+}
+.box:hover{transform:scale(1.08);box-shadow:0 0 15px #26c6da,0 0 30px #00bcd4;}
+.green{background:linear-gradient(145deg,#00e676,#00c853);box-shadow:0 0 20px #00e676,0 0 40px #00c853;}
+.red{background:linear-gradient(145deg,#ff1744,#d50000);box-shadow:0 0 20px #ff5252,0 0 40px #ff1744;}
+
+#gameOverScreen{
+    position:absolute;
+    top:0; left:0;
+    width:100%; height:100%;
+    background:rgba(0,0,0,0.85);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    font-size:48px;
+    font-weight:bold;
+    color:#fff;
+    text-align:center;
+    z-index:999;
+    display:none;
+    animation:fadeIn 0.5s ease forwards;
+}
+@keyframes fadeIn{0%{opacity:0;}100%{opacity:1;}}
+#gameOverScreen button{
+    margin-top:20px;
+    padding:15px 30px;
+    font-size:20px;
+    font-weight:bold;
+    border:none;
+    border-radius:10px;
+    background:linear-gradient(135deg,#ff5252,#ff1744);
+    color:#fff;
+    cursor:pointer;
+    transition:0.3s;
+}
+#gameOverScreen button:hover{transform:scale(1.05);box-shadow:0 0 15px #ff5252;}
+.particle{
+    position:absolute;
+    width:6px;
+    height:6px;
+    border-radius:50%;
+    pointer-events:none;
+    animation:fly 0.6s linear forwards;
+}
+@keyframes fly{
+    0%{opacity:1;transform:translate(0,0);}
+    100%{opacity:0;transform:translate(var(--x),var(--y));}
+}
+</style>
+</head>
+<body>
+
+<div id="sidebar"><h2>Prize List</h2><div id="prizeList"></div></div>
+
+<div id="gameArea">
+<div id="scoreBoard">Score: 0 | Level: 1</div>
+<div id="progressContainer"><div id="progressBar"></div></div>
+<h1>Escape Puzzle Arcade</h1>
+<div id="grid"></div>
+<div id="gameOverScreen">
+    <div id="gameOverMessage">GAME OVER<br>TRY AGAIN</div>
+    <button id="restartBtn">START NEW GAME</button>
+</div>
+</div>
+
+<script>
+const grid=document.getElementById("grid");
+const prizeList=document.getElementById("prizeList");
+const gameOverScreen=document.getElementById("gameOverScreen");
+const restartBtn=document.getElementById("restartBtn");
+const progressBar=document.getElementById("progressBar");
+const scoreBoard=document.getElementById("scoreBoard");
+
+const startIndex=0, exitIndex=99;
+let safePath=[], gameOver=false, processing=false, currentPos=startIndex;
+let score=0, level=1;
+
+const prizeData=[
+    {emoji:"📱", value:"iPhone 17 Pro"},
+    {emoji:"🪙", value:"₹1,00,000"},
+    {emoji:"💵", value:"₹50,000"},
+    {emoji:"💰", value:"₹20,000"},
+    {emoji:"💰", value:"₹10,000"}
+];
+
+let audioCtx;
+function initSound(){if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();}
+
+function playSound(frequencies,times){
+    initSound();
+    frequencies.forEach((freq,i)=>{
+        const o=audioCtx.createOscillator();
+        const g=audioCtx.createGain();
+        o.connect(g); g.connect(audioCtx.destination);
+        o.frequency.value=freq; o.type="triangle";
+        o.start(audioCtx.currentTime + (i? times[i-1]:0));
+        g.gain.setValueAtTime(0.3,audioCtx.currentTime + (i? times[i-1]:0));
+        g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime + (i? times[i-1]:0) + times[i]);
+        o.stop(audioCtx.currentTime + (i? times[i-1]:0) + times[i]);
+    });
+}
+
+function stepSound(){playSound([500],[0.05]);} 
+function goodSound(){playSound([700,900,1100],[0.08,0.08,0.1]);} 
+function badSound(){playSound([200,150,100],[0.15,0.15,0.15]);} 
+function winSound(){playSound([1200,1400,1600,1800],[0.2,0.2,0.3,0.4]);} 
+
+const boxes=[];
+for(let i=0;i<100;i++){
+    const box=document.createElement("div");
+    box.className="box"; box.dataset.index=i;
+    box.addEventListener("click",handleClick);
+    grid.appendChild(box); boxes.push(box);
+}
+
+function generatePath(){
+    let path=[startIndex], current=startIndex;
+    while(current!==exitIndex){
+        let moves=[];
+        if(current+10<100) moves.push(10);
+        if(current%10!==9) moves.push(1);
+        current+=moves[Math.floor(Math.random()*moves.length)];
+        path.push(current);
+    }
+    return path;
+}
+
+function assignRandomBoxes(){
+    let used=[];
+    prizeData.forEach(p=>{
+        let box;
+        do{ box=Math.floor(Math.random()*(100-70)+70); } while(used.includes(box));
+        used.push(box); p.box=box;
+    });
+}
+
+function startGame(){
+    assignRandomBoxes();
+    safePath=generatePath();
+    gameOver=false; processing=false; currentPos=startIndex;
+    score=0;
+    gameOverScreen.style.display="none";
+    updateScore();
+
+    prizeList.innerHTML="";
+    prizeData.forEach(p=>{
+        const div=document.createElement("div"); div.className="prize-item"; div.innerText=`Box ${p.box} → ${p.value}`;
+        prizeList.appendChild(div);
+    });
+
+    boxes.forEach((b)=>{
+        b.className="box"; 
+        b.style.background="#fff"; 
+        b.classList.remove("green","red","thinking");
+        const index = Number(b.dataset.index);
+        if(index==startIndex) b.innerText = "START";
+        else if(index==exitIndex) b.innerText = "WIN";
+        else {
+            const prize = prizeData.find(p => p.box == index);
+            b.innerText = prize ? prize.emoji : "";
+        }
+    });
+
+    updateProgress();
+}
+
+function updateScore(){scoreBoard.innerText=`Score: ${score} | Level: ${level}`;}
+function updateProgress(){
+    const idx=safePath.indexOf(currentPos);
+    const percent=Math.floor((idx/(safePath.length-1))*100);
+    progressBar.style.width=percent+"%";
+}
+
+function spawnParticles(x,y,color){
+    for(let i=0;i<15;i++){
+        const p=document.createElement("div");
+        p.className="particle";
+        p.style.background=color;
+        p.style.left=x+"px";
+        p.style.top=y+"px";
+        const dx=(Math.random()-0.5)*100, dy=(Math.random()-0.5)*100;
+        p.style.setProperty('--x', dx+'px'); p.style.setProperty('--y', dy+'px');
+        grid.appendChild(p);
+        setTimeout(()=>p.remove(),600);
+    }
+}
+
+function getNeighbors(index){
+    const row=Math.floor(index/10), col=index%10;
+    const neighbors=[];
+    for(let r=row-1;r<=row+1;r++){
+        for(let c=col-1;c<=col+1;c++){
+            if(r>=0 && r<10 && c>=0 && c<10){
+                let idx=r*10+c;
+                if(idx!==index) neighbors.push(idx);
+            }
+        }
+    }
+    return neighbors;
+}
+
+function handleClick(e){
+    if(gameOver || processing) return;
+    const box=e.target; const index=Number(box.dataset.index);
+    if(!getNeighbors(currentPos).includes(index)) return;
+
+    processing=true; stepSound();
+    box.classList.add("thinking");
+
+    setTimeout(()=>{
+        box.classList.remove("thinking");
+        const rect=box.getBoundingClientRect();
+        const gx=rect.left+rect.width/2; const gy=rect.top+rect.height/2;
+
+        if(safePath.includes(index)){
+            box.classList.add("green"); goodSound(); spawnParticles(gx,gy,"#00e676");
+            currentPos=index; score++;
+            updateScore(); updateProgress();
+            if(index===exitIndex){ level++; winSound(); showWin(); }
+        } else {
+            box.classList.add("red"); badSound(); spawnParticles(gx,gy,"#ff5252");
+            setTimeout(()=>showGameOver(),400);
+        }
+        processing=false;
+    },2000);
+}
+
+function showWin(){
+    gameOverScreen.style.background="rgba(0,128,0,0.85)";
+    document.getElementById('gameOverMessage').innerHTML=`🎉 YOU WON! Level ${level}`;
+    gameOverScreen.style.display="flex"; gameOver=true;
+}
+
+function showGameOver(){
+    gameOverScreen.style.background="rgba(255,0,0,0.85)";
+    document.getElementById('gameOverMessage').innerHTML="💀 GAME OVER";
+    gameOverScreen.style.display="flex"; gameOver=true;
+}
+
+restartBtn.addEventListener('click',startGame);
+startGame();
+</script>
+
+</body>
+</html>
